@@ -82,7 +82,7 @@ React + TypeScript · SQLite
 
 Adding a new document type = one Pydantic model. Not a new pipeline.
 
-Code and evals: github.com/Rasantis/[repo]
+Code and evals: github.com/Rasantis/docintel
 
 #ComputerVision #LLM #DocumentAI #MachineLearning #Fintech
 ```
