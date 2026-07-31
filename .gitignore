@@ -1,0 +1,21 @@
+# python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# app state — regenerate with tools/make_samples.py and the API
+backend/vantis.db
+backend/uploads/
+backend/eval_runs/*.json
+
+# node
+node_modules/
+dist/
+.vite/
+
+# editors / os
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
