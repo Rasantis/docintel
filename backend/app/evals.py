@@ -24,6 +24,7 @@ import json
 import os
 import re
 import statistics
+import sys
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Any
@@ -272,6 +273,13 @@ def diff_against_previous(run: EvalRun, prev: dict | None) -> dict[str, Any]:
 
 
 def main() -> int:
+    # Windows consoles default to cp1252 and blow up on the bar characters below.
+    if hasattr(sys.stdout, "reconfigure"):
+        try:
+            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
     ap = argparse.ArgumentParser(description="Run the extraction eval suite")
     ap.add_argument("--save", action="store_true", help="save this run as the new baseline")
     ap.add_argument("--provider", default=None, help="ollama | stub | auto")

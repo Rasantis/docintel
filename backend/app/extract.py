@@ -28,6 +28,23 @@ from .schemas import DOCUMENT_TYPES, Box, ExtractionResult, Field_, LineItem, fi
 HOSTED_RATE_PER_1K = {"prompt": 0.00015, "completion": 0.0006}
 
 
+# Fields the eval caught the model getting wrong for a structural reason, not a
+# reading one. The first eval run against qwen2.5vl:3b returned the letterhead
+# ("VANTIS CREDIT") as employer_name on every payslip, at confidence 1.0 — the
+# model grabbed the most prominent name on the page instead of the semantically
+# correct one. On a lending file that is not a typo: it swaps the applicant's
+# employer for the lender and the income check is void.
+FIELD_HINTS: dict[str, str] = {
+    "employer_name": (
+        "the company that EMPLOYS the person and pays this salary — never the "
+        "letterhead, logo or brand of whoever issued or processed the document"
+    ),
+    "employee_name": "the person being paid, not a company",
+    "vendor_name": "who is charging (the supplier), not who is being billed",
+    "bill_to": "who has to pay this invoice, not the supplier",
+}
+
+
 def build_prompt(doc_type: str) -> str:
     """Derive the instruction from the schema so they can never drift apart."""
     names = field_names(doc_type)
@@ -42,6 +59,9 @@ def build_prompt(doc_type: str) -> str:
             ',\n  "line_items": [{"description": {...}, "quantity": {...}, '
             '"unit_price": {...}, "total": {...}}]'
         )
+    hints = "\n".join(f"- {n}: {FIELD_HINTS[n]}" for n in names if n in FIELD_HINTS)
+    hint_block = f"\n\nWhat these fields mean:\n{hints}" if hints else ""
+
     return f"""You are reading a {doc_type.replace('_', ' ')} and returning structured data.
 
 Rules:
@@ -49,7 +69,10 @@ Rules:
 - If a field is not present in the document, set value to null and confidence to 0.
 - confidence is how sure you are that YOU read the right value: 1.0 when the label
   and the value are unambiguous, lower when the layout forced you to guess.
-- box is the normalised location (0-1, origin top-left) of the VALUE on the page.
+- Lower the confidence when you had to infer which text belongs to a field. Being
+  wrong at high confidence is worse than being unsure: an unsure field gets a human,
+  a confidently wrong one does not.
+- box is the normalised location (0-1, origin top-left) of the VALUE on the page.{hint_block}
 
 Return ONLY this JSON:
 {{
@@ -59,7 +82,16 @@ Return ONLY this JSON:
 }}"""
 
 
-def _coerce_field(raw: Any) -> Field_:
+def _image_size(path: str) -> tuple[int, int] | None:
+    try:
+        from PIL import Image
+
+        return Image.open(path).size
+    except Exception:
+        return None
+
+
+def _coerce_field(raw: Any, size: tuple[int, int] | None = None) -> Field_:
     """Models return fields in three or four different shapes. Accept them all."""
     if raw is None:
         return Field_(value=None, confidence=0.0)
@@ -71,14 +103,24 @@ def _coerce_field(raw: Any) -> Field_:
         b = raw.get("box") or raw.get("bbox")
         if isinstance(b, dict) and all(k in b for k in ("x", "y", "w", "h")):
             try:
+                vals = {k: float(b[k]) for k in ("x", "y", "w", "h")}
+                # The prompt asks for 0-1, and the model answers in pixels about
+                # half the time. Clamping would put every box in the corner, so
+                # detect the unit and convert instead of trusting the instruction.
+                if size and max(vals.values()) > 1.5:
+                    width, height = size
+                    vals = {
+                        "x": vals["x"] / width, "y": vals["y"] / height,
+                        "w": vals["w"] / width, "h": vals["h"] / height,
+                    }
                 box = Box(
                     page=int(b.get("page", 0)),
-                    x=max(0.0, min(1.0, float(b["x"]))),
-                    y=max(0.0, min(1.0, float(b["y"]))),
-                    w=max(0.0, min(1.0, float(b["w"]))),
-                    h=max(0.0, min(1.0, float(b["h"]))),
+                    x=max(0.0, min(1.0, vals["x"])),
+                    y=max(0.0, min(1.0, vals["y"])),
+                    w=max(0.0, min(1.0, vals["w"])),
+                    h=max(0.0, min(1.0, vals["h"])),
                 )
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, ZeroDivisionError):
                 box = None
         value = raw.get("value")
         try:
@@ -94,7 +136,7 @@ def _coerce_field(raw: Any) -> Field_:
     return Field_(value=None, confidence=0.0)
 
 
-def _coerce_line_items(raw: Any) -> list[LineItem]:
+def _coerce_line_items(raw: Any, size: tuple[int, int] | None = None) -> list[LineItem]:
     if not isinstance(raw, list):
         return []
     items: list[LineItem] = []
@@ -104,10 +146,10 @@ def _coerce_line_items(raw: Any) -> list[LineItem]:
         try:
             items.append(
                 LineItem(
-                    description=_coerce_field(row.get("description")),
-                    quantity=_coerce_field(row.get("quantity")),
-                    unit_price=_coerce_field(row.get("unit_price")),
-                    total=_coerce_field(row.get("total")),
+                    description=_coerce_field(row.get("description"), size),
+                    quantity=_coerce_field(row.get("quantity"), size),
+                    unit_price=_coerce_field(row.get("unit_price"), size),
+                    total=_coerce_field(row.get("total"), size),
                 )
             )
         except Exception:
@@ -138,8 +180,9 @@ def extract_document(
     response: ModelResponse = provider.extract(encode_image(image_path), build_prompt(doc_type))
     payload = parse_json_block(response.text)
 
+    size = _image_size(image_path)
     raw_fields = payload.get("fields", payload)
-    fields = {name: _coerce_field(raw_fields.get(name)) for name in field_names(doc_type)}
+    fields = {name: _coerce_field(raw_fields.get(name), size) for name in field_names(doc_type)}
 
     cost = (
         response.prompt_tokens / 1000 * HOSTED_RATE_PER_1K["prompt"]
@@ -150,7 +193,7 @@ def extract_document(
         document_id=document_id,
         document_type=doc_type,
         fields=fields,
-        line_items=_coerce_line_items(payload.get("line_items")),
+        line_items=_coerce_line_items(payload.get("line_items"), size),
         model=response.model,
         latency_ms=response.latency_ms,
         prompt_tokens=response.prompt_tokens,

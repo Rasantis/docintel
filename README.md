@@ -37,21 +37,53 @@ previous run. It fails on regressions.
 ## The number that actually matters
 
 Field accuracy is a vanity metric here. What decides whether this ships is **escaped
-errors** — fields that were both *wrong* and *auto-approved*, meaning nobody looked:
+errors** — fields that were both *wrong* and *auto-approved*, meaning nobody looked.
+
+Real output, `qwen2.5vl:3b` on an RTX 3050 6GB:
 
 ```
   qwen2.5vl:3b · 4 documents · 38 fields
   accuracy            36/38  (94.7%)
-  escaped errors      0      <- wrong AND auto-approved
-  wasted reviews      6      <- flagged but actually right
-  auto-approval rate  63.2%
-  latency             p50 2840ms · p95 4210ms
+  escaped errors      2      <- wrong AND auto-approved
+  wasted reviews      0
+  auto-approval rate  100.0%
+  latency             p50 31604ms · p95 42261ms
+
+  calibration (does confidence mean anything?)
+    conf 0.95-1.00   n=38   actual accuracy 94.7%    <- 5 points of overconfidence
 ```
 
-A model that loses a point of accuracy but flags its own mistakes is *safer to deploy*
-than one that is confidently wrong. The calibration table shows whether the confidence
-means anything: if the 0.85–0.95 band is only right 70% of the time, the gate is in the
-wrong place — and that is a threshold decision, not a model problem.
+**94.7% accuracy, and the gate caught nothing.** The model returned ≥0.95 on every
+single field, so a threshold of 0.85 never fired — the two errors went straight through
+as if they were certain.
+
+### What the harness found
+
+Both escaped errors were the same failure, on both payslips:
+
+| Field | Expected | Model returned | Confidence |
+|---|---|---|---|
+| `employer_name` | Cascade Logistics Group | **VANTIS CREDIT LENDING OPERATIONS** | 1.00 |
+
+It read the **letterhead** — the lender's own logo — instead of the employer that pays
+the applicant. On an income verification that is not a typo: it swaps the applicant's
+employer for the lender, and the check is void. At confidence 1.0, with a human review
+queue right there, nobody would ever have looked at it.
+
+That is the whole argument for measuring this. Accuracy said 94.7% and would have shipped.
+
+Two things came out of that run, both in the code:
+
+- **A semantic hint per ambiguous field** (`FIELD_HINTS` in `extract.py`) — telling the
+  model that `employer_name` is never the letterhead of whoever issued the document.
+- **Unit detection on boxes.** The prompt asks for normalised 0–1 coordinates; the model
+  answers in raw pixels roughly half the time. The original code clamped to 1.0, which
+  silently parked every overlay in the bottom-right corner. It now detects the unit and
+  converts.
+
+Neither was visible until the evals ran against a real model. A 3B model on consumer
+hardware is also genuinely non-deterministic — repeat runs move several points — which is
+exactly why the regression diff exists instead of a single "it worked" screenshot.
 
 ---
 
