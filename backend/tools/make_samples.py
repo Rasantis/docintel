@@ -117,6 +117,27 @@ INVOICES = [
         "tax": "0.00",
         "total": "3,482.40",
     },
+    {
+        # This one does not add up on purpose: 8,940.00 + 733.08 is 9,673.08,
+        # not 9,873.08. Supplier invoices arrive wrong often enough that a
+        # verification pipeline has to catch it — and no confidence score will,
+        # because the model reads all three numbers perfectly.
+        "name": "invoice_003",
+        "invoice_number": "RS-4471",
+        "issue_date": "2026-04-02",
+        "due_date": "2026-05-02",
+        "vendor_name": "Halloway Facilities Services",
+        "vendor_tax_id": "45-8817203",
+        "bill_to": "Vantis Credit — Facilities",
+        "currency": "USD",
+        "items": [
+            ("Quarterly cleaning contract", "3", "2,180.00", "6,540.00"),
+            ("Emergency callout (weekend)", "2", "1,200.00", "2,400.00"),
+        ],
+        "subtotal": "8,940.00",
+        "tax": "733.08",
+        "total": "9,873.08",
+    },
 ]
 
 PAYSTUBS = [

@@ -7,11 +7,17 @@ export interface ExtractedField {
   box: Box | null;
   source_text?: string | null;
 }
+export interface Check {
+  label: string;
+  status: 'pass' | 'fail' | 'missing';
+  detail: string;
+}
 export interface Extraction {
   document_id: string;
   document_type: string;
   fields: Record<string, ExtractedField>;
   review_queue: string[];
+  checks?: Check[];
   image_url: string;
   model: string;
   latency_ms: number;

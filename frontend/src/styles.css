@@ -124,12 +124,32 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
 }
 .account-name { font-size: 12px; color: rgba(255,255,255,.62); }
 
+/* a line of context that never leaves the screen: a recruiter, a buyer or a
+   new operator should know what this replaces without being told */
+.purpose {
+    display: flex; align-items: center; gap: 22px; flex-wrap: wrap;
+    padding: 9px 22px;
+    background: #f7f9fc;
+    border-bottom: 1px solid var(--line);
+    font-size: 12.5px; color: var(--text-dim);
+}
+.purpose-what b { color: var(--ink); font-weight: 600; }
+.purpose-flow {
+    margin-left: auto; font-family: var(--mono); font-size: 11px;
+    color: var(--text-faint); white-space: nowrap;
+}
+.purpose-flow i { font-style: normal; }
+.purpose-flow i.ok { color: var(--pass); }
+.purpose-flow i.flag { color: var(--flag); }
+
+@media (max-width: 1100px) { .purpose-flow { display: none; } }
+
 /* ── workspace: inbox · document · fields ──────────────────── */
 .workspace {
     display: grid;
     grid-template-columns: 262px minmax(0, 1fr) minmax(360px, 430px);
     gap: 0;
-    height: calc(100vh - 58px);
+    height: calc(100vh - 58px - 39px);
 }
 
 @media (max-width: 1240px) {
@@ -239,6 +259,7 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
 }
 .badge-status.cleared { background: rgba(31,122,77,.1); color: var(--pass); border: 1px solid rgba(31,122,77,.3); }
 .badge-status.review { background: rgba(184,121,26,.1); color: var(--flag); border: 1px solid rgba(184,121,26,.35); }
+.badge-status.broken { background: rgba(168,50,45,.1); color: var(--fail); border: 1px solid rgba(168,50,45,.4); }
 
 .btn.sm { font-size: 11.5px; padding: 6px 11px; }
 
@@ -625,3 +646,40 @@ table.calib td.gap { color: var(--fail); }
 @media (prefers-reduced-motion: reduce) {
     * { animation: none !important; transition: none !important; }
 }
+
+/* ── consistency checks ────────────────────────────────────── */
+.checks { border-bottom: 1px solid var(--line); padding: 14px 20px 12px; }
+
+.checks-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 9px; }
+.checks-title {
+    font-family: var(--mono); font-size: 10px; letter-spacing: .13em;
+    text-transform: uppercase; color: var(--text-faint);
+}
+.checks-verdict {
+    font-family: var(--mono); font-size: 10px; letter-spacing: .05em;
+    padding: 2px 8px; border-radius: 4px;
+}
+.checks-verdict.pass { background: rgba(31,122,77,.1); color: var(--pass); }
+.checks-verdict.warn { background: rgba(184,121,26,.12); color: var(--flag); }
+.checks-verdict.fail { background: rgba(168,50,45,.1); color: var(--fail); }
+
+.checks ul { list-style: none; display: flex; flex-direction: column; gap: 7px; }
+.checks li { display: flex; gap: 9px; align-items: flex-start; }
+
+.ck-icon {
+    width: 15px; height: 15px; border-radius: 50%; flex-shrink: 0; margin-top: 1px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 9px; font-weight: 700;
+    background: var(--slate-deep); color: var(--text-faint);
+}
+.checks li.pass .ck-icon { background: rgba(31,122,77,.13); color: var(--pass); }
+.checks li.fail .ck-icon { background: rgba(168,50,45,.13); color: var(--fail); }
+.checks li.missing .ck-icon { background: rgba(184,121,26,.14); color: var(--flag); }
+
+.ck-body { min-width: 0; }
+.ck-label { display: block; font-size: 12px; color: var(--text); }
+.ck-detail {
+    display: block; font-family: var(--mono); font-size: 10.5px;
+    color: var(--text-faint); margin-top: 1px;
+}
+.checks li.fail .ck-detail { color: var(--fail); }

@@ -30,6 +30,7 @@ from .evals import (
     run_evals,
     save_payload as save_eval_run,
 )
+from .checks import run_checks
 from .extract import extract_document
 from .providers import get_provider
 from .schemas import DOCUMENT_TYPES
@@ -121,6 +122,7 @@ async def extract(file: UploadFile = File(...), doc_type: str = Form("invoice"))
 
     payload = result.model_dump()
     payload["review_queue"] = result.review_queue
+    payload["checks"] = run_checks(doc_type, payload["fields"])
     payload["image_url"] = f"/api/documents/{doc_id}/image"
 
     with closing(db()) as conn:

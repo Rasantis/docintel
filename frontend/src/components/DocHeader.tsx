@@ -21,13 +21,21 @@ export default function DocHeader({
   }, [doc.document_id]);
 
   const flagged = doc.review_queue?.length ?? 0;
+  // a failed consistency check blocks approval just like a low-confidence field:
+  // the numbers disagreeing is a reason to stop, whatever the model's score said
+  const broken = (doc.checks ?? []).filter((c) => c.status === 'fail').length;
+  const blocked = flagged + broken;
 
   return (
     <div className="dochead">
       <div className="dochead-main">
         <div className="dochead-title">
-          <span className={`badge-status ${flagged ? 'review' : 'cleared'}`}>
-            {flagged ? `${flagged} to check` : 'cleared'}
+          <span className={`badge-status ${broken ? 'broken' : flagged ? 'review' : 'cleared'}`}>
+            {broken
+              ? `${broken} check${broken === 1 ? '' : 's'} failed`
+              : flagged
+                ? `${flagged} to check`
+                : 'cleared'}
           </span>
           <h2>{doc.document_type === 'invoice' ? 'Invoice' : 'Earnings statement'}</h2>
           <span className="dochead-id">#{doc.document_id.slice(0, 8)}</span>
@@ -45,8 +53,12 @@ export default function DocHeader({
         <button className="btn ghost sm" onClick={onExport}>
           Export JSON
         </button>
-        <button className="btn sm" onClick={onApprove} disabled={flagged > 0}>
-          {flagged > 0 ? `${flagged} field${flagged === 1 ? '' : 's'} pending` : 'Approve'}
+        <button className="btn sm" onClick={onApprove} disabled={blocked > 0}>
+          {broken > 0
+            ? 'Blocked — figures disagree'
+            : flagged > 0
+              ? `${flagged} field${flagged === 1 ? '' : 's'} pending`
+              : 'Approve'}
         </button>
       </div>
 

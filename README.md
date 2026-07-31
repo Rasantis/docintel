@@ -4,9 +4,18 @@ Reads invoices and earnings statements with a **local vision-language model**, r
 structured fields with **a bounding box and a confidence for every value**, and routes
 anything it is unsure about to a human instead of guessing.
 
-Built as a working demo of the pipeline a lending operation needs: the documents that
-decide a credit application are PDFs and photos, and the interesting engineering is not
-"can a model read this" — it is *what happens when it reads it wrong.*
+**The problem:** every credit application arrives as documents — payslips, invoices, bank
+statements. Someone opens each one, types the numbers into a system, and checks they make
+sense. It is slow, it is the least interesting job in the building, and it is where
+mistakes enter the file.
+
+**What this does:** reads the document, returns every field with the evidence of where it
+was read, decides on its own only when it is confident, and hands the rest to a person.
+Then it checks the numbers against each other — because a total that disagrees with its
+own subtotal is wrong no matter how certain the model was.
+
+The interesting engineering here is not "can a model read this". It is *what happens when
+it reads it wrong.*
 
 ![DocIntel walking a document, the eval report and the ops panel](docs/demo.gif)
 
@@ -180,8 +189,15 @@ Three panels, the way an operations tool is actually used:
   the field. Above it: what produced this result (model, time, tokens), an **audit trail**
   (extraction → gate → every operator correction), and export/approve.
 - **Fields** — value, confidence, and a `review` stamp on anything the gate held back.
-  `Approve` stays disabled while fields are pending: the tool will not let you sign off on
-  something nobody looked at.
+- **Consistency** — the checks that confidence cannot do: does subtotal + tax equal the
+  total, is the due date after the issue date, is net pay below gross, are the required
+  fields there at all. `invoice_003` in the sample set does not add up on purpose
+  (8,940.00 + 733.08 ≠ 9,873.08) and the tool refuses to approve it — *"Blocked — figures
+  disagree"* — even though the model read all three numbers perfectly at high confidence.
+  Supplier invoices arrive wrong often enough that a verification pipeline has to catch it.
+
+`Approve` stays disabled while anything is pending or failing: the tool will not let you
+sign off on something nobody looked at.
 
 The account chip in the corner is chrome. Everything else — counts, statuses, timings,
 audit events, the export payload — is read from what was actually processed.

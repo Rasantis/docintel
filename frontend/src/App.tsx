@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, type DocSummary, type Extraction, type Health, type ReviewItem, type Stats } from './api';
 import DocumentStage from './components/DocumentStage';
 import DocHeader from './components/DocHeader';
+import Checks from './components/Checks';
 import FieldList from './components/FieldList';
 import Queue from './components/Queue';
 import ReviewQueue from './components/ReviewQueue';
@@ -127,6 +128,17 @@ export default function App() {
       </header>
 
       {tab === 'extract' && (
+        <>
+        <div className="purpose">
+          <span className="purpose-what">
+            <b>Income &amp; invoice verification.</b> Every credit file arrives as documents —
+            payslips, invoices, statements. Someone has to key them in and check them.
+          </span>
+          <span className="purpose-flow">
+            <i>document</i> → <i>read on-device</i> → <i className="ok">confident → straight through</i>
+            {' '}· <i className="flag">unsure → a person checks it</i>
+          </span>
+        </div>
         <div className="workspace">
           <Queue
             docs={docs}
@@ -163,9 +175,11 @@ export default function App() {
             </div>
 
             {busy && <p className="hint pad"><span className="spinner" /> Reading the document on-device…</p>}
+            {doc?.checks && <Checks checks={doc.checks} />}
             {doc && <FieldList doc={doc} onHover={setHovered} />}
           </aside>
         </div>
+        </>
       )}
 
       {tab === 'review' && <ReviewQueue items={queue} onDone={() => void refresh()} />}
