@@ -55,6 +55,32 @@ export interface EvalReport {
     passed: boolean;
   };
 }
+export interface DocSummary {
+  id: string;
+  filename: string | null;
+  doc_type: string;
+  created_at: string;
+  needs_review: number;
+  fields_total: number;
+  model: string;
+  latency_ms: number;
+  status: 'review' | 'cleared';
+}
+export interface Stats {
+  documents: number;
+  fields_extracted: number;
+  auto_approved: number;
+  in_review: number;
+  corrections: number;
+  by_type: Record<string, number>;
+  auto_rate: number;
+}
+export interface HistoryEvent {
+  at: string;
+  actor: string;
+  kind: 'extracted' | 'flagged' | 'corrected';
+  detail: string;
+}
 export interface Ops {
   documents: number; corrections: number; model?: string;
   p50_latency_ms?: number; p95_latency_ms?: number;
@@ -70,7 +96,10 @@ const json = async <T>(r: Response): Promise<T> => {
 export const api = {
   base: BASE,
   health: () => fetch(`${BASE}/api/health`).then(json<Health>),
-  documents: () => fetch(`${BASE}/api/documents`).then(json<{ id: string }[]>),
+  documents: () => fetch(`${BASE}/api/documents`).then(json<DocSummary[]>),
+  stats: () => fetch(`${BASE}/api/stats`).then(json<Stats>),
+  history: (id: string) => fetch(`${BASE}/api/documents/${id}/history`).then(json<HistoryEvent[]>),
+  exportDoc: (id: string) => fetch(`${BASE}/api/documents/${id}/export`).then(json<Record<string, unknown>>),
   document: (id: string) => fetch(`${BASE}/api/documents/${id}`).then(json<Extraction>),
   extract: (file: File, docType: string) => {
     const fd = new FormData();

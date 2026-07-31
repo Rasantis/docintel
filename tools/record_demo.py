@@ -50,8 +50,17 @@ def main() -> int:
         page.goto(UI, wait_until="networkidle")
         page.wait_for_timeout(2500)
 
-        # 1 — the product, sitting there with a real document open
-        shoot(page, 2.2)
+        # 1 — the tool as an operator sees it: an inbox with work in it
+        shoot(page, 2.4)
+
+        # 2 — the audit trail, then close it again
+        trail = page.get_by_role("button", name="Audit trail")
+        if trail.count():
+            trail.first.click()
+            page.wait_for_timeout(500)
+            shoot(page, 1.8)
+            trail.first.click()
+            page.wait_for_timeout(300)
 
         # 2 — walk the fields; each hover rules the value on the page
         fields = page.locator(".field")
@@ -61,7 +70,19 @@ def main() -> int:
             page.wait_for_timeout(120)
             shoot(page, 0.85)
 
-        # 3 — the evaluation report: the part that separates this from a demo
+        # 3 — switch to the document that still needs a human
+        flagged = page.locator(".qitem", has=page.locator(".qdot.review"))
+        if flagged.count():
+            flagged.first.click()
+            page.wait_for_timeout(900)
+            shoot(page, 1.9)
+            f2 = page.locator(".field")
+            for i in range(min(f2.count(), 3)):
+                f2.nth(i).hover()
+                page.wait_for_timeout(110)
+                shoot(page, 0.8)
+
+        # 4 — the evaluation report: the part that separates this from a demo
         page.get_by_role("button", name="Evaluation").click()
         page.wait_for_timeout(1200)
         for _ in range(3):

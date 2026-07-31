@@ -161,9 +161,95 @@ def documents() -> list[dict[str, Any]]:
                 "created_at": r["created_at"],
                 "needs_review": len(payload.get("review_queue", [])),
                 "fields_total": len(payload.get("fields", {})),
+                "model": payload.get("model", ""),
+                "latency_ms": payload.get("latency_ms", 0),
+                "status": "review" if payload.get("review_queue") else "cleared",
             }
         )
     return out
+
+
+@app.get("/api/stats")
+def stats() -> dict[str, Any]:
+    """Counters for the queue header — all of it read from what was processed."""
+    with closing(db()) as conn:
+        rows = conn.execute("SELECT payload, doc_type, latency_ms FROM documents").fetchall()
+        corrections = conn.execute("SELECT COUNT(*) c FROM corrections").fetchone()["c"]
+    total_fields = auto = flagged = 0
+    by_type: dict[str, int] = {}
+    for r in rows:
+        payload = json.loads(r["payload"])
+        n = len(payload.get("fields", {}))
+        q = len(payload.get("review_queue", []))
+        total_fields += n
+        flagged += q
+        auto += n - q
+        by_type[r["doc_type"]] = by_type.get(r["doc_type"], 0) + 1
+    return {
+        "documents": len(rows),
+        "fields_extracted": total_fields,
+        "auto_approved": auto,
+        "in_review": flagged,
+        "corrections": corrections,
+        "by_type": by_type,
+        "auto_rate": round(auto / total_fields, 3) if total_fields else 0.0,
+    }
+
+
+@app.get("/api/documents/{doc_id}/export")
+def export_document(doc_id: str) -> dict[str, Any]:
+    """The payload a downstream system would consume: values only, no UI noise."""
+    with closing(db()) as conn:
+        row = conn.execute(
+            "SELECT payload, doc_type, filename, created_at FROM documents WHERE id = ?", (doc_id,)
+        ).fetchone()
+    if not row:
+        raise HTTPException(404, "document not found")
+    payload = json.loads(row["payload"])
+    return {
+        "document_id": doc_id,
+        "document_type": row["doc_type"],
+        "source_file": row["filename"],
+        "processed_at": row["created_at"],
+        "fields": {k: v.get("value") for k, v in payload.get("fields", {}).items()},
+        "requires_review": payload.get("review_queue", []),
+    }
+
+
+@app.get("/api/documents/{doc_id}/history")
+def document_history(doc_id: str) -> list[dict[str, Any]]:
+    """Audit trail: extraction, then every correction a person made."""
+    with closing(db()) as conn:
+        doc = conn.execute(
+            "SELECT model, latency_ms, created_at, payload FROM documents WHERE id = ?", (doc_id,)
+        ).fetchone()
+        if not doc:
+            raise HTTPException(404, "document not found")
+        corr = conn.execute(
+            "SELECT field, was, now, created_at FROM corrections WHERE document_id = ? ORDER BY id",
+            (doc_id,),
+        ).fetchall()
+    payload = json.loads(doc["payload"])
+    events = [
+        {
+            "at": doc["created_at"],
+            "actor": doc["model"],
+            "kind": "extracted",
+            "detail": f"{len(payload.get('fields', {}))} fields · {doc['latency_ms']}ms",
+        }
+    ]
+    flagged = len(payload.get("review_queue", []))
+    if flagged:
+        events.append(
+            {"at": doc["created_at"], "actor": "confidence gate", "kind": "flagged",
+             "detail": f"{flagged} field(s) below {CONFIDENCE_GATE}"}
+        )
+    for c in corr:
+        events.append(
+            {"at": c["created_at"], "actor": "operator", "kind": "corrected",
+             "detail": f"{c['field']}: {c['was'] or '—'} → {c['now']}"}
+        )
+    return events
 
 
 @app.get("/api/documents/{doc_id}")

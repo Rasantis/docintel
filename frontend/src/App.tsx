@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, type Extraction, type Health, type ReviewItem } from './api';
+import { useCallback, useEffect, useState } from 'react';
+import { api, type DocSummary, type Extraction, type Health, type ReviewItem, type Stats } from './api';
 import DocumentStage from './components/DocumentStage';
+import DocHeader from './components/DocHeader';
 import FieldList from './components/FieldList';
+import Queue from './components/Queue';
 import ReviewQueue from './components/ReviewQueue';
 import EvalPanel from './components/EvalPanel';
 import OpsPanel from './components/OpsPanel';
 
 type Tab = 'extract' | 'review' | 'evals' | 'ops';
+type Filter = 'all' | 'review' | 'cleared';
 
 const Logo = () => (
   <svg viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -18,82 +21,89 @@ const Logo = () => (
 export default function App() {
   const [tab, setTab] = useState<Tab>('extract');
   const [health, setHealth] = useState<Health | null>(null);
+  const [docs, setDocs] = useState<DocSummary[]>([]);
+  const [stats, setStats] = useState<Stats | null>(null);
   const [doc, setDoc] = useState<Extraction | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
   const [docType, setDocType] = useState('invoice');
+  const [filter, setFilter] = useState<Filter>('all');
   const [queue, setQueue] = useState<ReviewItem[]>([]);
-  const dropRef = useRef<HTMLDivElement>(null);
-  const [hot, setHot] = useState(false);
+
+  const flash = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast(null), 2600);
+  };
+
+  const refresh = useCallback(async (openFirst = false) => {
+    const [list, s, q] = await Promise.all([
+      api.documents().catch(() => [] as DocSummary[]),
+      api.stats().catch(() => null),
+      api.review().catch(() => [] as ReviewItem[]),
+    ]);
+    setDocs(list);
+    setStats(s);
+    setQueue(q);
+    if (openFirst && list.length) {
+      const full = await api.document(list[0].id).catch(() => null);
+      if (full) setDoc(full);
+    }
+  }, []);
 
   useEffect(() => {
     api.health().then(setHealth).catch(() => setHealth(null));
-    // reopen the last document so a refresh doesn't drop the operator's context
-    api
-      .documents()
-      .then((list) => (list.length ? api.document(list[0].id).then(setDoc) : null))
-      .catch(() => undefined);
-  }, []);
+    void refresh(true);
+  }, [refresh]);
 
-  const refreshQueue = useCallback(() => {
-    api.review().then(setQueue).catch(() => setQueue([]));
+  const open = useCallback(async (id: string) => {
+    const full = await api.document(id).catch(() => null);
+    if (full) {
+      setDoc(full);
+      setTab('extract');
+    }
   }, []);
-  useEffect(refreshQueue, [refreshQueue]);
 
   const send = useCallback(
     async (file: File) => {
       setBusy(true);
-      setError(null);
       try {
         const result = await api.extract(file, docType);
         setDoc(result);
         setTab('extract');
-        refreshQueue();
+        await refresh();
+        flash(`${file.name} processed · ${result.review_queue.length} to check`);
       } catch (e) {
-        setError(
+        flash(
           e instanceof Error && e.message.includes('Failed to fetch')
-            ? 'Cannot reach the API. Start it with: uvicorn app.main:app --reload'
-            : String(e),
+            ? 'Cannot reach the API — start it with uvicorn app.main:app'
+            : 'Extraction failed. See the API log.',
         );
       } finally {
         setBusy(false);
       }
     },
-    [docType, refreshQueue],
+    [docType, refresh],
   );
 
-  useEffect(() => {
-    const el = dropRef.current;
-    if (!el) return;
-    const over = (e: DragEvent) => { e.preventDefault(); setHot(true); };
-    const leave = () => setHot(false);
-    const drop = (e: DragEvent) => {
-      e.preventDefault();
-      setHot(false);
-      const f = e.dataTransfer?.files?.[0];
-      if (f) void send(f);
-    };
-    el.addEventListener('dragover', over);
-    el.addEventListener('dragleave', leave);
-    el.addEventListener('drop', drop);
-    return () => {
-      el.removeEventListener('dragover', over);
-      el.removeEventListener('dragleave', leave);
-      el.removeEventListener('drop', drop);
-    };
-  }, [send]);
-
-  const flagged = useMemo(() => doc?.review_queue?.length ?? 0, [doc]);
+  const exportDoc = useCallback(async () => {
+    if (!doc) return;
+    const data = await api.exportDoc(doc.document_id);
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${doc.document_type}_${doc.document_id.slice(0, 8)}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    flash('Exported to JSON');
+  }, [doc]);
 
   return (
     <>
       <header className="topbar">
         <div className="brand">
           <Logo />
-          <div>
-            <div className="brand-name">VANTIS<span>CREDIT</span></div>
-          </div>
+          <div className="brand-name">VANTIS<span>CREDIT</span></div>
           <div className="brand-app">DocIntel</div>
         </div>
 
@@ -106,54 +116,63 @@ export default function App() {
           ))}
         </nav>
 
-        <div className="runtime" title={health?.local_inference ? 'Inference runs on this machine' : 'No local model detected — using the deterministic stub'}>
+        <div className="runtime" title={health?.local_inference ? 'Inference runs on this machine' : 'No local model — deterministic stub'}>
           <span className={`dot ${health?.local_inference ? '' : 'off'}`} />
-          {health ? `${health.model} · local` : 'connecting…'}
+          {health ? `${health.model} · on-device` : 'connecting…'}
+        </div>
+        <div className="account" title="Signed in">
+          <span className="avatar">RS</span>
+          <span className="account-name">Ops · Vantis</span>
         </div>
       </header>
 
       {tab === 'extract' && (
         <div className="workspace">
-          <DocumentStage doc={doc} hovered={hovered} busy={busy} />
-          <aside className="rail" ref={dropRef}>
+          <Queue
+            docs={docs}
+            stats={stats}
+            selected={doc?.document_id ?? null}
+            filter={filter}
+            onSelect={open}
+            onFilter={setFilter}
+            onUpload={send}
+          />
+
+          <main className="center">
+            {doc && <DocHeader doc={doc} onExport={exportDoc} onApprove={() => flash('Approved — sent downstream')} />}
+            <DocumentStage doc={doc} hovered={hovered} busy={busy} />
+          </main>
+
+          <aside className="rail">
             <div className="rail-head">
-              <div className="rail-title">{doc ? 'Extracted fields' : 'Add a document'}</div>
+              <div className="rail-title">{doc ? 'Extracted fields' : 'No document open'}</div>
               <div className="rail-sub">
                 {doc
-                  ? `${Object.keys(doc.fields).length} fields · ${flagged} held for review · ${doc.latency_ms}ms`
-                  : 'PNG or JPG · processed locally'}
+                  ? `${Object.keys(doc.fields).length} fields · gate at ${health?.confidence_gate ?? 0.85}`
+                  : 'pick one from the inbox'}
               </div>
             </div>
 
-            <div className={`drop ${hot ? 'hot' : ''}`}>
-              <p><b>Drop a document</b> or <label style={{ color: 'var(--gold)', cursor: 'pointer', fontWeight: 600 }}>
-                browse
-                <input
-                  type="file"
-                  accept="image/*"
-                  hidden
-                  onChange={(e) => { const f = e.target.files?.[0]; if (f) void send(f); }}
-                />
-              </label></p>
-              <div className="drop-types">
-                {(health?.document_types ?? ['invoice', 'paystub']).map((t) => (
-                  <button key={t} className={`chip ${docType === t ? 'on' : ''}`} onClick={() => setDocType(t)}>
-                    {t}
-                  </button>
-                ))}
-              </div>
-              {busy && <p className="hint"><span className="spinner" /> Reading the document…</p>}
-              {error && <p className="hint" style={{ color: 'var(--fail)' }}>{error}</p>}
+            <div className="doctype">
+              {(health?.document_types ?? ['invoice', 'paystub']).map((t) => (
+                <button key={t} className={`chip ${docType === t ? 'on' : ''}`} onClick={() => setDocType(t)}>
+                  {t}
+                </button>
+              ))}
+              <span className="doctype-hint">type for the next upload</span>
             </div>
 
+            {busy && <p className="hint pad"><span className="spinner" /> Reading the document on-device…</p>}
             {doc && <FieldList doc={doc} onHover={setHovered} />}
           </aside>
         </div>
       )}
 
-      {tab === 'review' && <ReviewQueue items={queue} onDone={refreshQueue} />}
+      {tab === 'review' && <ReviewQueue items={queue} onDone={() => void refresh()} />}
       {tab === 'evals' && <EvalPanel />}
       {tab === 'ops' && <OpsPanel />}
+
+      {toast && <div className="toast">{toast}</div>}
     </>
   );
 }
