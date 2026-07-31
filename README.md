@@ -8,7 +8,9 @@ Built as a working demo of the pipeline a lending operation needs: the documents
 decide a credit application are PDFs and photos, and the interesting engineering is not
 "can a model read this" — it is *what happens when it reads it wrong.*
 
-![DocIntel extracting an invoice](docs/screenshot-extract.png)
+![DocIntel walking a document, the eval report and the ops panel](docs/demo.gif)
+
+*Recorded by `tools/record_demo.py` — scripted, so the same run reproduces the same video.*
 
 ---
 

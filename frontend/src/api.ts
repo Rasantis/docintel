@@ -86,5 +86,6 @@ export const api = {
     return fetch(`${BASE}/api/review/${docId}`, { method: 'POST', body: fd }).then(json<Extraction>);
   },
   evals: () => fetch(`${BASE}/api/evals`).then(json<EvalReport>),
+  runEvals: () => fetch(`${BASE}/api/evals/run`, { method: 'POST' }).then(json<EvalReport>),
   ops: () => fetch(`${BASE}/api/ops`).then(json<Ops>),
 };

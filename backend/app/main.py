@@ -23,7 +23,13 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
-from .evals import CONFIDENCE_GATE, diff_against_previous, previous_run, run_evals
+from .evals import (
+    CONFIDENCE_GATE,
+    diff_against_previous,
+    previous_run,
+    run_evals,
+    save_payload as save_eval_run,
+)
 from .extract import extract_document
 from .providers import get_provider
 from .schemas import DOCUMENT_TYPES
@@ -232,11 +238,29 @@ def correct(doc_id: str, field: str = Form(...), value: str = Form(...)) -> dict
 
 
 @app.get("/api/evals")
-def evals(refresh: bool = False) -> dict[str, Any]:
-    """Run the suite against the golden set and diff it with the last baseline."""
+def evals() -> dict[str, Any]:
+    """Return the last saved run.
+
+    Reading the stored report is instant; running the suite against a local model
+    takes minutes. Opening a tab should never block on inference — the operator
+    asks for a fresh run explicitly.
+    """
+    prev = previous_run()
+    if not prev:
+        raise HTTPException(404, "no eval run yet — POST /api/evals/run or use the CLI")
+    return {"run": prev, "diff": prev.get("diff", {"baseline": None, "passed": True}), "cached": True}
+
+
+@app.post("/api/evals/run")
+def evals_run() -> dict[str, Any]:
+    """Run the suite now and diff it against the stored baseline."""
     run = run_evals()
     prev = previous_run()
-    return {"run": run.to_dict(), "diff": diff_against_previous(run, prev)}
+    diff = diff_against_previous(run, prev)
+    payload = run.to_dict()
+    payload["diff"] = diff
+    save_eval_run(payload)
+    return {"run": payload, "diff": diff, "cached": False}
 
 
 @app.get("/api/ops")

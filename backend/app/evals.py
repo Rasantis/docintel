@@ -237,6 +237,16 @@ def previous_run() -> dict | None:
         return json.load(fh)
 
 
+def save_payload(payload: dict) -> str:
+    """Persist an already-serialised run (used by the API, which adds the diff)."""
+    os.makedirs(RUNS_DIR, exist_ok=True)
+    stamp = str(payload.get("started_at", "")).replace(":", "").replace("-", "") or "run"
+    path = os.path.join(RUNS_DIR, f"{stamp}.json")
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(payload, fh, indent=2, ensure_ascii=False)
+    return path
+
+
 def save_run(run: EvalRun) -> str:
     os.makedirs(RUNS_DIR, exist_ok=True)
     stamp = run.started_at.replace(":", "").replace("-", "")

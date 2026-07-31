@@ -12,16 +12,29 @@ export default function EvalPanel() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const run = () => {
+  const [rerunning, setRerunning] = useState(false);
+
+  // the stored report loads instantly; a fresh run against a local model takes
+  // minutes, so it only happens when someone asks for it
+  const load = () => {
     setLoading(true);
     setError(null);
     api
       .evals()
       .then(setReport)
-      .catch((e) => setError(String(e)))
+      .catch((e) => setError(String(e).includes('404') ? 'No run yet — hit Run suite.' : String(e)))
       .finally(() => setLoading(false));
   };
-  useEffect(run, []);
+  useEffect(load, []);
+
+  const rerun = () => {
+    setRerunning(true);
+    api
+      .runEvals()
+      .then(setReport)
+      .catch((e) => setError(String(e)))
+      .finally(() => setRerunning(false));
+  };
 
   if (loading) {
     return (
@@ -50,7 +63,9 @@ export default function EvalPanel() {
         <span className="meta">
           {report.run.model} · {s.documents} documents · {s.fields} fields
         </span>
-        <button className="btn ghost" style={{ marginLeft: 'auto' }} onClick={run}>Re-run</button>
+        <button className="btn ghost" style={{ marginLeft: 'auto' }} onClick={rerun} disabled={rerunning}>
+          {rerunning ? <><span className="spinner" /> running…</> : 'Run suite'}
+        </button>
       </div>
 
       <div className="metrics">
