@@ -19,6 +19,7 @@ import os
 import uuid
 from typing import Any
 
+from .anchor import locate
 from .providers import ModelResponse, VisionProvider, encode_image, parse_json_block
 from .schemas import DOCUMENT_TYPES, Box, ExtractionResult, Field_, LineItem, field_names
 
@@ -72,7 +73,7 @@ Rules:
 - Lower the confidence when you had to infer which text belongs to a field. Being
   wrong at high confidence is worse than being unsure: an unsure field gets a human,
   a confidently wrong one does not.
-- box is the normalised location (0-1, origin top-left) of the VALUE on the page.{hint_block}
+- Read the value only. You are not asked where it is on the page.{hint_block}
 
 Return ONLY this JSON:
 {{
@@ -80,6 +81,12 @@ Return ONLY this JSON:
     {fields_spec}
   }}{line_items}
 }}"""
+
+
+def _plausible(box: Box) -> bool:
+    """A box that covers the whole page, or nothing, points at nothing useful."""
+    area = box.w * box.h
+    return 0.0001 < area < 0.5 and box.w > 0.005 and box.h > 0.002
 
 
 def _image_size(path: str) -> tuple[int, int] | None:
@@ -183,6 +190,17 @@ def extract_document(
     size = _image_size(image_path)
     raw_fields = payload.get("fields", payload)
     fields = {name: _coerce_field(raw_fields.get(name), size) for name in field_names(doc_type)}
+
+    # The model extracts the value; OCR decides where that value actually is.
+    # Asking a 3B VLM for coordinates produced boxes that were confidently off by
+    # a line, which is worse than showing none — the overlay is supposed to be
+    # evidence, and evidence that points at the wrong text is just a lie.
+    for name, f in fields.items():
+        found = locate(f.value, image_path)
+        if found:
+            f.box = Box(**found)
+        elif f.box is not None and not _plausible(f.box):
+            f.box = None
 
     cost = (
         response.prompt_tokens / 1000 * HOSTED_RATE_PER_1K["prompt"]

@@ -149,13 +149,16 @@ python -m app.evals --save            # make this run the new baseline
 
 ## Technical decisions
 
-**Boxes are normalised 0–1, not pixels.** The overlay is positioned in percentages, so it
-lands correctly at any render scale without the UI knowing the image dimensions. The
-golden set stores them the same way, measured from the real DOM rather than estimated.
+**The model is never asked where anything is.** The first version requested a bounding
+box per field and the model answered confidently, a line off. A 3B VLM reads text well
+and grounds it badly, and a box pointing at the wrong text is worse than no box: the
+overlay exists to be evidence. Now the model extracts the *value* and OCR
+(`app/anchor.py`) finds *where that value appears*. Two systems, each doing the part it
+is good at — and when OCR cannot find the value, the field simply shows no box instead of
+pointing somewhere plausible and wrong.
 
-**The model is asked for a box per field.** It costs a few tokens and turns the output
-from "trust me" into "here is where I read it" — the difference between a demo and
-something an operator will approve.
+**Boxes are normalised 0–1, not pixels.** The overlay is positioned in percentages, so it
+lands correctly at any render scale without the UI knowing the image dimensions.
 
 **Cost is tracked even though it is zero.** Local inference has no per-token bill, so the
 Ops panel reports what the same volume *would* have cost on a hosted API. That is the
